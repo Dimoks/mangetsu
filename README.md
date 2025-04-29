@@ -10,7 +10,7 @@ Nintendo Switch version of the Tsukihime Remake.
 To build all tools, you will need at least the following
 
 ```bash
-sudo apt install -y build-essential cmake zlib1g-dev libssl-dev
+sudo apt install -y build-essential cmake zlib1g-dev
 ```
 If you also wish to build the graphical tools, you will need some additional dependencies
 ```bash
@@ -27,7 +27,7 @@ newer GCCs are available [via the Ubuntu test toolchain PPA][3], and newer cmake
 ### Build commands
 
 ```bash
-git clone git@github.com:rschlaikjer/mangetsu.git
+git clone https://github.com/Dimoks/mangetsu.git
 cd mangetsu
 mkdir build && cd build
 cmake ..                # No UI programs
@@ -47,29 +47,43 @@ As implied by the use of sudo, the destination folder requires administrator per
 
 ### Dependencies
 
-Mangetsu can be can also be built natively for Windows using the MINGW64 or UCRT64 environments of [the MSYS2 build platform](https://www.msys2.org/). If you aren't already set up, consider using UCRT64, which links against Microsoft's new, more consistent, and more standards conformant Universal C Runtime. The UCRT ships with Windows 10 and above, but if you're on an earlier version, installation packages are available [here](https://www.microsoft.com/en-us/download/details.aspx?id=48234). 
+Mangetsu can also be built natively for Windows using [MSYS2](https://www.msys2.org/).
+Prefer the **UCRT64** environment (`mingw-w64-ucrt-x86_64-*` packages): it links
+against Microsoft’s Universal C Runtime, which ships with Windows 10 and later
+and is the path MSYS2 actively maintains. On earlier Windows versions you can
+still use UCRT by installing the runtime from
+[Microsoft](https://www.microsoft.com/en-us/download/details.aspx?id=48234).
 
-To get started setting up the actual build environment, download and run the MSYS2 installer from [their site](https://www.msys2.org/). After your initial setup, you will also need to install the following dependencies to build mangetsu:
+The older **MINGW64** environment (`mingw-w64-x86_64-*`, MSVCRT) is deprecated by
+MSYS2 and is being phased out. Commands for it are still listed below while the
+packages remain available, but new setups should use UCRT64.
+
+Download and run the MSYS2 installer from [their site](https://www.msys2.org/).
+Then install the dependencies for your chosen environment:
+
+###### ucrt64
 ```bash
-# ucrt64
-pacman -S git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gcc-libs mingw-w64-ucrt-x86_64-headers-git mingw-w64-ucrt-x86_64-winpthreads-git mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-zlib
-# mingw64
-pacman -S git mingw-w64-x86_64-gcc mingw-w64-x86_64-gcc-libs  mingw-w64-x86_64-headers-git mingw-w64-x86_64-winpthreads-git mingw-w64-x86_64-cmake mingw-w64-x86_64-pkgconf mingw-w64-x86_64-openssl  mingw-w64-x86_64-zlib
+pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gcc-libs mingw-w64-ucrt-x86_64-headers mingw-w64-ucrt-x86_64-winpthreads mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-mman-win32 mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-zlib
 ```
-If you wish to build the graphical tools, you'll also need:
+###### mingw64
 ```bash
-# ucrt64
+pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-gcc-libs mingw-w64-x86_64-headers mingw-w64-x86_64-winpthreads mingw-w64-x86_64-cmake mingw-w64-x86_64-mman-win32 mingw-w64-x86_64-pkgconf mingw-w64-x86_64-zlib
+```
+If you wish to build the graphical tools, install GLFW in the UCRT64 environment:
+```bash
 pacman -S mingw-w64-ucrt-x86_64-glfw
-# mingw64
-pacman -S mingw-w64-x86_64-glfw
 ```
-All told these packages and their dependencies will take up a bit over 1GiB of space on a clean install. Please note that during the build process, one additional dependency, [a small support library](https://github.com/bilditup1/mman-win32) that translates memory mapping API syntax, is downloaded, built, and installed within the confines of your MSYS2 environment; you are encouraged to investigate CMakeLists.txt as well as the library itself for more details. 
+The MSYS2 GLFW package is not available for MINGW64, so the graphical tools cannot be built there using the packages listed above.
+You can still build the non-GUI tools in MINGW64 by leaving BUILD_GUI disabled.
+
+The packages and their dependencies take about 1–2 GiB on a clean install.
+The `mman-win32` package provides POSIX `mmap`/`munmap` for MinGW (used by `MappedFile` in `fs.cpp`).
 
 ### Build commands
 
 CMake on the MSYS platform specifies the Ninja build system be installed and adds it during the installation process above. You can manually install GNU make later and use that instead, but it's much slower, especially when rebuilding. The build commands are more or less the same as on \*nix, with only the final line differing to account for the use of ninja:
 ```bash
-git clone git@github.com:rschlaikjer/mangetsu.git
+git clone https://github.com/Dimoks/mangetsu.git
 cd mangetsu
 mkdir build && cd build
 cmake ..                # No UI programs

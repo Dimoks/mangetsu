@@ -1,20 +1,13 @@
 #include <filesystem>
-
-#include <openssl/sha.h>
+#include <stdio.h>
 
 #include <json.hpp>
 
 #include <mg/data/mzp.hpp>
+#include <mg/util/crypto.hpp>
 #include <mg/util/endian.hpp>
 #include <mg/util/fs.hpp>
 #include <mg/util/string.hpp>
-
-std::string sha256(const std::string &data) {
-  uint8_t digest[SHA256_DIGEST_LENGTH];
-  SHA256(reinterpret_cast<const uint8_t *>(data.data()), data.size(), digest);
-  return std::string{reinterpret_cast<const char *>(digest),
-                     SHA256_DIGEST_LENGTH};
-}
 
 int main(int argc, char **argv) {
   if (argc != 3) {
@@ -90,7 +83,7 @@ int main(int argc, char **argv) {
   // Generate a content hash for each string and encode as json
   nlohmann::json j;
   for (auto &string : string_data) {
-    const std::string digest_bytes = sha256(string);
+    const std::string digest_bytes = mg::util::sha256_hash(string);
     const std::string digest_hex = mg::string::bytes_to_hex(digest_bytes);
     j["script_text_by_hash"][digest_hex] = {
         {"jp", string},

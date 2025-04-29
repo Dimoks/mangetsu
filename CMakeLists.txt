@@ -57,20 +57,23 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-unknown-pragmas
 if(CMAKE_BUILD_TYPE MATCHES "^([D|d][E|e][B|b][U|u][G|g])$")
   add_compile_options(-gdwarf-4 -g3 -g -O0 -no-pie -fno-omit-frame-pointer)
   if(NOT WIN32) # possibly too coarse a guard
-     add_compile_options("-Wl,--export-dynamic")     # ELF executables
+     add_link_options("-Wl,--export-dynamic")     # ELF executables
   else()
-     add_compile_options("-Wl,--export-all-symbols") # PE executables
+     add_link_options("-Wl,--export-all-symbols") # PE executables
   endif()
 endif()
 # ...release only (probably doesn't hurt for MinSizeRel and RelWithDebInfo too)
 if(CMAKE_BUILD_TYPE MATCHES "([R|r][E|e][L|l]|[E|e][A|a][S|s][E|e])")
   add_compile_options(-fpie)
 endif()
-# ...mingw64 (guarded to prevent evaluation on Linux or non-mingw Windows)
-if(MINGW)
-    if($ENV{MSYSTEM} STREQUAL "MINGW64" OR $ENV{MSYSTEM} STREQUAL "UCRT64")
-      add_compile_definitions(_FILE_OFFSET_BITS=64)
-    endif()
+#
+# Set large file support options for both platforms
+#
+if(WIN32)
+    add_compile_definitions(_FILE_OFFSET_BITS=64)
+else()
+    add_compile_definitions(_LARGEFILE_SOURCE _LARGEFILE64_SOURCE
+                            _FILE_OFFSET_BITS=64)
 endif()
 #
 # Linker options for static and shared builds.
@@ -85,18 +88,22 @@ else()
   add_link_options(-pie)
 endif()
 #
-# Specify root include dirs
-#
-include_directories(include)     # default include dirs
-include_directories(vendor/json) # JSON library
-#
 # Add libraries
 #
+find_library(STDCXXFS_LIB NAMES stdc++fs)
+add_library(mg_filesystem INTERFACE)
+if(STDCXXFS_LIB)
+  target_link_libraries(mg_filesystem INTERFACE ${STDCXXFS_LIB})
+endif()
+
 add_library(mg_util
   src/util/fs.cpp
 )
 set_target_properties(mg_util
     PROPERTIES POSITION_INDEPENDENT_CODE ON
+)
+target_include_directories(mg_util PUBLIC
+    ${CMAKE_SOURCE_DIR}/include
 )
 
 add_library(mg_data
@@ -107,37 +114,47 @@ add_library(mg_data
   src/data/nxx.cpp
   src/data/hfa.cpp
 )
-target_link_libraries(mg_data
+target_include_directories(mg_data PUBLIC
+    ${CMAKE_SOURCE_DIR}/include
+)
+target_link_libraries(mg_data PUBLIC
     z
     mg_util
 )
 set_target_properties(mg_data
     PROPERTIES POSITION_INDEPENDENT_CODE ON
 )
-#
-# Neither Windows nor MSYS2 have a libmman wrapper, so
-# one is downloaded, compiled, and installed here, and set as a
-# dependency and target link library for mg_util (fs.cpp). Should
-# work with MSVC but needs testing (along w/everything else).
-#
+
+add_library(mg_sha256 STATIC
+    vendor/tiny-sha256/sha256.c
+)
+target_include_directories(mg_sha256 PUBLIC
+    ${CMAKE_SOURCE_DIR}/vendor/tiny-sha256
+)
+
 if(MINGW)
-  find_package(PkgConfig)
-  pkg_check_modules(MMAN mman) # prevents rebuild if already installed
-  if(NOT MMAN_FOUND)
-      include(ExternalProject)
-      ExternalProject_Add(mman-win32
-        GIT_REPOSITORY https://github.com/bilditup1/mman-win32.git
-        GIT_TAG 4f4e24d
-        UPDATE_DISCONNECTED 1 # prevents rebuilds on every make/ninja run
-      )
-      add_dependencies(mg_util mman-win32)
-   else()
-     include_directories(${MMAN_INCLUDE_DIRS})
-   endif(NOT MMAN_FOUND)
-   target_link_libraries(mg_util PRIVATE
-         mman
-   )
-endif(MINGW)
+  if(LINK_STATIC_EXES)
+    set(CMAKE_FIND_LIBRARY_SUFFIXES ".a" ".lib")
+  endif()
+  find_path(MMAN_INCLUDE_DIRS sys/mman.h)
+  find_library(MMAN_LIBRARIES NAMES mman)
+
+  if(NOT (MMAN_INCLUDE_DIRS AND MMAN_LIBRARIES))
+    message(FATAL_ERROR
+      "mman-win32 not found. Install with: "
+      "pacman -S mingw-w64-ucrt-x86_64-mman-win32  "
+      "# or mingw-w64-x86_64-mman-win32")
+  endif()
+
+  add_library(mman_win32 INTERFACE IMPORTED)
+  set_target_properties(mman_win32 PROPERTIES
+      INTERFACE_INCLUDE_DIRECTORIES "${MMAN_INCLUDE_DIRS}"
+      INTERFACE_LINK_LIBRARIES "${MMAN_LIBRARIES}"
+  )
+
+  target_link_libraries(mg_util PRIVATE mman_win32)
+endif()
+
 #
 # Add GUI libs and exe(s); put behind a build flag so that people
 # don't need to mess with dependencies as much by default
@@ -145,13 +162,10 @@ endif(MINGW)
 if(BUILD_GUI)
   # OpenGL
   include(FindOpenGL)
-  include_directories(${OPENGL_INCLUDE_DIRS})
+
   # Glfw for windowing
   find_package(PkgConfig)
   pkg_check_modules(PC_LIBGLFW REQUIRED glfw3)
-  include_directories(${PC_LIBGLFW_INCLUDE_DIRS})
-  include_directories(vendor/gnu/)   # GNU Unifont (as cpp source file)
-  include_directories(vendor/imgui/) # Dear ImGUI library
   add_library(imgui
       STATIC
       vendor/imgui/imgui.cpp
@@ -164,9 +178,15 @@ if(BUILD_GUI)
   set_target_properties(imgui
       PROPERTIES POSITION_INDEPENDENT_CODE ON
   )
-  target_link_libraries(imgui
-     ${OPENGL_LIBRARIES}
-     ${PC_LIBGLFW_LIBRARIES}
+  target_include_directories(imgui PUBLIC
+      ${CMAKE_SOURCE_DIR}/vendor/gnu
+      ${CMAKE_SOURCE_DIR}/vendor/imgui
+      ${OPENGL_INCLUDE_DIRS}
+      ${PC_LIBGLFW_INCLUDE_DIRS}
+  )
+  target_link_libraries(imgui PUBLIC
+      ${OPENGL_LIBRARIES}
+      ${PC_LIBGLFW_LIBRARIES}
   )
   #
   # Add GUI programs
@@ -174,7 +194,7 @@ if(BUILD_GUI)
   add_executable(data_explorer
       src/tools/data_explorer.cpp
   )
-  target_link_libraries(data_explorer
+  target_link_libraries(data_explorer PRIVATE
       mg_data
       imgui
   )
@@ -185,116 +205,124 @@ endif(BUILD_GUI)
 add_executable(nxx_decompress
     src/tools/nxx_decompress.cpp
 )
-target_link_libraries(nxx_decompress
+target_link_libraries(nxx_decompress PRIVATE
     mg_data
+    mg_filesystem
 )
 
 add_executable(nxgx_compress
     src/tools/nxgx_compress.cpp
 )
-target_link_libraries(nxgx_compress
+target_link_libraries(nxgx_compress PRIVATE
     mg_data
+    mg_filesystem
 )
 
 add_executable(mzx_decompress
     src/tools/mzx_decompress.cpp
 )
-target_link_libraries(mzx_decompress
+target_link_libraries(mzx_decompress PRIVATE
     mg_data
 )
 
 add_executable(mzx_compress
     src/tools/mzx_compress.cpp
 )
-target_link_libraries(mzx_compress
+target_link_libraries(mzx_compress PRIVATE
     mg_data
 )
 
 add_executable(mzp_info
     src/tools/mzp_info.cpp
 )
-target_link_libraries(mzp_info
+target_link_libraries(mzp_info PRIVATE
     mg_data
 )
 
 add_executable(mzp_extract
     src/tools/mzp_extract.cpp
 )
-target_link_libraries(mzp_extract
+target_link_libraries(mzp_extract PRIVATE
     mg_data
-    stdc++fs
+    mg_filesystem
 )
 
 add_executable(mzp_compress
     src/tools/mzp_compress.cpp
 )
-target_link_libraries(mzp_compress
+target_link_libraries(mzp_compress PRIVATE
     mg_data
 )
 
 add_executable(nam_read
     src/tools/nam_read.cpp
 )
-target_link_libraries(nam_read
+target_link_libraries(nam_read PRIVATE
     mg_data
 )
 
 add_executable(script_text_to_content_json
     src/tools/script_text_to_content_json.cpp
 )
-target_link_libraries(script_text_to_content_json
+target_include_directories(script_text_to_content_json PRIVATE
+    ${CMAKE_SOURCE_DIR}/vendor/json
+)
+target_link_libraries(script_text_to_content_json PRIVATE
     mg_data
-    ssl
-    crypto
+    mg_filesystem
+    mg_sha256
 )
 
 add_executable(repack_script_text_translation
     src/tools/repack_script_text_translation.cpp
 )
-target_link_libraries(repack_script_text_translation
+target_include_directories(repack_script_text_translation PRIVATE
+    ${CMAKE_SOURCE_DIR}/vendor/json
+)
+target_link_libraries(repack_script_text_translation PRIVATE
     mg_data
-    ssl
-    crypto
+    mg_filesystem
+    mg_sha256
 )
 
 add_executable(mrg_extract
     src/tools/mrg_extract.cpp
 )
-target_link_libraries(mrg_extract
+target_link_libraries(mrg_extract PRIVATE
     mg_data
-    stdc++fs
+    mg_filesystem
 )
 
 add_executable(mrg_pack
     src/tools/mrg_pack.cpp
 )
-target_link_libraries(mrg_pack
+target_link_libraries(mrg_pack PRIVATE
     mg_data
-    stdc++fs
+    mg_filesystem
 )
 
 add_executable(mrg_info
     src/tools/mrg_info.cpp
 )
-target_link_libraries(mrg_info
+target_link_libraries(mrg_info PRIVATE
     mg_data
-    stdc++fs
+    mg_filesystem
 )
 
 add_executable(mrg_replace
     src/tools/mrg_replace.cpp
 )
-target_link_libraries(mrg_replace
+target_link_libraries(mrg_replace PRIVATE
     mg_data
-    stdc++fs
+    mg_filesystem
 )
 
 add_executable(hfa_extract
     src/tools/hfa_extract.cpp
 )
-target_link_libraries(hfa_extract
+target_link_libraries(hfa_extract PRIVATE
     mg_data
-    stdc++fs
+    mg_filesystem
 )
 
 include(cmake/Install.cmake) # installation configuration
