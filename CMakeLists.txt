@@ -223,6 +223,7 @@ add_executable(mzx_decompress
 )
 target_link_libraries(mzx_decompress PRIVATE
     mg_data
+    mg_filesystem
 )
 
 add_executable(mzx_compress
@@ -230,6 +231,7 @@ add_executable(mzx_compress
 )
 target_link_libraries(mzx_compress PRIVATE
     mg_data
+    mg_filesystem
 )
 
 add_executable(mzp_info
