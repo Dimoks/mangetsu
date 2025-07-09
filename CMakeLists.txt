@@ -252,6 +252,7 @@ add_executable(mzp_compress
 )
 target_link_libraries(mzp_compress PRIVATE
     mg_data
+    mg_filesystem
 )
 
 add_executable(nam_read
