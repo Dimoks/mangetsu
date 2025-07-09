@@ -113,6 +113,7 @@ add_library(mg_data
   src/data/nam.cpp
   src/data/nxx.cpp
   src/data/hfa.cpp
+  src/data/offsets_table.cpp
 )
 target_include_directories(mg_data PUBLIC
     ${CMAKE_SOURCE_DIR}/include
@@ -261,6 +262,14 @@ add_executable(mzp_compress
     src/tools/mzp_compress.cpp
 )
 target_link_libraries(mzp_compress PRIVATE
+    mg_data
+    mg_filesystem
+)
+
+add_executable(mzp_localize
+    src/tools/mzp_localize.cpp
+)
+target_link_libraries(mzp_localize PRIVATE
     mg_data
     mg_filesystem
 )
