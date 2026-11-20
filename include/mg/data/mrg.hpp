@@ -84,6 +84,8 @@ private:
   std::vector<Mrg::PackedEntryHeader> _entries;
 };
 
+bool mrg_read_headers(const std::string &hed,
+                      std::vector<Mrg::PackedEntryHeader> &out);
 bool mrg_read(const std::string &hed, const std::string &mrg, Mrg &out);
 bool mrg_write(const Mrg &in, std::string &hed, std::string &mrg);
 
