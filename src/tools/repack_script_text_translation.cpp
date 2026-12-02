@@ -1,6 +1,10 @@
 #include <filesystem>
 #include <stdio.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <json.hpp>
 
 #include <mg.hpp>
@@ -9,6 +13,10 @@
 #include <mg/util/endian.hpp>
 #include <mg/util/fs.hpp>
 #include <mg/util/string.hpp>
+#include <mg/util/encoding.hpp>
+
+using mg::fs::path_from_u8;
+using mg::fs::path_to_u8;
 
 static const std::string TARGET_LANGUAGE = "en";
 
@@ -172,21 +180,30 @@ static mg::data::Mzp patch_string_table(const nlohmann::json &translation_db,
 }
 
 int main(int argc, char **argv) {
-  if (argc != 4) {
+#ifdef _WIN32
+  ::SetConsoleOutputCP(CP_UTF8);
+#endif
+
+  const auto args = mg::get_utf8_args(argc, argv);
+  const char *prog = args.empty() ? "repack_script_text_translation" :
+                     args[0].c_str();
+
+  if (args.size() != 4) {
     fprintf(stderr, "%s translation_db.json script_in.mrg script_out.mrg\n",
-            argv[0]);
+            prog);
     return -1;
   }
 
   // Name args
-  const char *translation_db_filename = argv[1];
-  const char *input_mrg = argv[2];
-  const char *output_mrg = argv[3];
+  std::filesystem::path translation_db_filename = path_from_u8(args[1]);
+  std::filesystem::path input_mrg = path_from_u8(args[2]);
+  std::filesystem::path output_mrg = path_from_u8(args[3]);
 
   // Try and load input script text
   std::string script_text_raw;
   if (!mg::fs::read_file(input_mrg, script_text_raw)) {
-    fprintf(stderr, "Failed to read script text from '%s'\n", input_mrg);
+    fprintf(stderr, "Failed to read script text from '%s'\n",
+            path_to_u8(input_mrg).c_str());
     return -1;
   }
 
@@ -201,7 +218,7 @@ int main(int argc, char **argv) {
   std::string translation_db_raw;
   if (!mg::fs::read_file(translation_db_filename, translation_db_raw)) {
     fprintf(stderr, "Failed to translation db from '%s'\n",
-            translation_db_filename);
+            path_to_u8(translation_db_filename).c_str());
     return -1;
   }
   nlohmann::json translation_db = nlohmann::json::parse(translation_db_raw);
@@ -212,6 +229,19 @@ int main(int argc, char **argv) {
   // Write out the translated archive
   std::string mzp_out;
   mg::data::mzp_write(translated_mzp, mzp_out);
+
+  std::filesystem::path output_dir = output_mrg.parent_path();
+
+  if (!output_dir.empty()) {
+    std::error_code ec;
+    std::filesystem::create_directories(output_dir, ec);
+    if (ec) {
+      fprintf(stderr, "Failed to create output directory: %s: %s\n",
+                      path_to_u8(output_dir).c_str(), ec.message().c_str());
+      return -1;
+    }
+  }
+
   if (!mg::fs::write_file(output_mrg, mzp_out)) {
     return -1;
   }

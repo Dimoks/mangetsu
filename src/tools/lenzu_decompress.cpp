@@ -2,40 +2,56 @@
 #include <string>
 #include <filesystem>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <mg/data/lenzu.hpp>
 #include <mg/util/fs.hpp>
+#include <mg/util/encoding.hpp>
+
+using mg::fs::path_from_u8;
+using mg::fs::path_to_u8;
+
 static void usage(const char* program_name) {
   fprintf(stderr, "%s [-n, --no-invert] infile outfile\n", program_name);
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+  ::SetConsoleOutputCP(CP_UTF8);
+#endif
+
+  const auto args = mg::get_utf8_args(argc, argv);
+  const char *prog = args.empty() ? "lenzu_decompress" : args[0].c_str();
 
   // Parse args
   bool invert = true;
-  const char *input_path = nullptr;
-  const char *output_path = nullptr;
+  std::filesystem::path input_path;
+  std::filesystem::path output_path;
 
-  for (int i = 1; i < argc; i++) {
-    if (!strcmp(argv[i], "-n") || !strcmp(argv[i], "--no-invert")) {
+  for (size_t i = 1; i < args.size(); i++) {
+    if (args[i] == "-n" || args[i] == "--no-invert") {
       invert = false;
-    } else if (argv[i][0] == '\0' || argv[i][0] == '-') {
-      fprintf(stderr, "Unknown option or empty argument: %s\n", argv[i]);
-      usage(argv[0]);
+    } else if (args[i].empty() || args[i][0] == '-') {
+      fprintf(stderr, "Unknown option or empty argument: %s\n",
+                      args[i].c_str());
+      usage(prog);
       return -1;
-    } else if (input_path == nullptr) {
-      input_path = argv[i];
-    } else if (output_path == nullptr) {
-      output_path = argv[i];
+    } else if (input_path.empty()) {
+      input_path = path_from_u8(args[i]);
+    } else if (output_path.empty()) {
+      output_path = path_from_u8(args[i]);
     } else {
       fprintf(stderr, "Too many arguments: %s\n", argv[i]);
-      usage(argv[0]);
+      usage(prog);
       return -1;
     }
   }
 
   // Check args are OK
-  if (input_path == nullptr || output_path == nullptr) {
-    usage(argv[0]);
+  if (input_path.empty() || output_path.empty()) {
+    usage(prog);
     return -1;
   }
 
@@ -53,15 +69,14 @@ int main(int argc, char **argv) {
   }
 
   // Prepare output path
-  std::filesystem::path output_dir =
-       std::filesystem::path(output_path).parent_path();
+  std::filesystem::path output_dir = output_path.parent_path();
 
   if (!output_dir.empty()) {
     std::error_code ec;
     std::filesystem::create_directories(output_dir, ec);
     if (ec) {
       fprintf(stderr, "Failed to create output directory: %s: %s\n",
-                      output_dir.string().c_str(), ec.message().c_str());
+                      path_to_u8(output_dir).c_str(), ec.message().c_str());
       return -1;
     }
   }
@@ -71,7 +86,8 @@ int main(int argc, char **argv) {
     return -1;
   }
 
-  printf("Decompressed %s to %s\n", input_path, output_path);
+  printf("Decompressed %s to %s\n", path_to_u8(input_path).c_str(),
+          path_to_u8(output_path).c_str());
 
   return 0;
 }

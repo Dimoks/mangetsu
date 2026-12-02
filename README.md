@@ -175,3 +175,18 @@ Files .ccit — a binary file that stores a glyph table with coordinates in rast
 ### Mangetsu tools
 
 - `mangetsu_tools`: A tool that combines functionality for all the aforementioned formats, with added support for HFA archives.
+
+### HFA archives with Shift-JIS filenames
+
+If opening an HFA archive reports `Invalid UTF-8 in the name of file ...`, its
+filenames may be encoded in Shift-JIS. For such archives, uncomment the
+`utf8_to_sjis` conversion in both locations below:
+
+1. [`src/data/hfa.cpp:279`](src/data/hfa.cpp#L279), in `HfaArchive::add_entry`,
+   before the filename length check. The converted string is used only for the
+   size check; the filename remains UTF-8 internally.
+2. [`src/data/hfa.cpp:361`](src/data/hfa.cpp#L361), in `HfaArchive::hfa_write`,
+   before the filename length check and writing the name to the archive.
+
+Enable both conversions for archives that require Shift-JIS filenames. The line
+numbers may change as the code is updated.

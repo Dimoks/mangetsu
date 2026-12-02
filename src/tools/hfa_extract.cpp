@@ -1,38 +1,53 @@
 #include <filesystem>
 #include <stdio.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <mg/data/hfa.hpp>
 #include <mg/util/fs.hpp>
+#include <mg/util/encoding.hpp>
+
+using mg::fs::path_from_u8;
+using mg::fs::path_to_u8;
 
 static void usage(const char *program_name) {
   fprintf(stderr, "%s input_file [output_dir]\n", program_name);
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+  ::SetConsoleOutputCP(CP_UTF8);
+#endif
+
+  const auto args = mg::get_utf8_args(argc, argv);
+  const char *prog = args.empty() ? "hfa_extract" : args[0].c_str();
+
   // Parse args
-  const char *input_basename = nullptr;
-  const char *output_path = nullptr;
-  for (int i = 1; i < argc; i++) {
+  std::filesystem::path input_basename;
+  std::filesystem::path output_path;
+  for (size_t i = 1; i < args.size(); i++) {
     // Basename?
-    if (input_basename == nullptr) {
-      input_basename = argv[i];
+    if (input_basename.empty()) {
+      input_basename = path_from_u8(args[i]);
       continue;
     }
 
     // Output dir?
-    if (output_path == nullptr) {
-      output_path = argv[i];
+    if (output_path.empty()) {
+      output_path = path_from_u8(args[i]);
       continue;
     }
 
     // Invalid state
-    usage(argv[0]);
+    usage(prog);
     return -1;
   }
 
   // Check args are OK
-  if (input_basename == nullptr) {
-    usage(argv[0]);
+  if (input_basename.empty()) {
+    usage(prog);
     return -1;
   }
 
@@ -50,13 +65,13 @@ int main(int argc, char **argv) {
   }
 
   // Ensure output dir exists
-  std::filesystem::path output_dir = output_path ? output_path : ".";
+  std::filesystem::path output_dir = !output_path.empty() ? output_path : ".";
   if (!output_dir.empty()) {
     std::error_code ec;
     std::filesystem::create_directories(output_dir, ec);
     if (ec) {
       fprintf(stderr, "Failed to create output directory: %s: %s\n",
-                      output_dir.string().c_str(), ec.message().c_str());
+                      path_to_u8(output_dir).c_str(), ec.message().c_str());
       return -1;
     }
   }
@@ -65,12 +80,12 @@ int main(int argc, char **argv) {
   auto write_entry = [&](unsigned index) -> int {
     auto entry_data = hfa->entry_data(index);
     std::filesystem::path output_path = output_dir;
-    output_path.append(hfa->entries().at(index).filename);
-    if (!mg::fs::write_file(output_path.string().c_str(), entry_data)) {
+    output_path /= path_from_u8(hfa->entries().at(index).filename);
+    if (!mg::fs::write_file(output_path, entry_data)) {
       return -1;
     }
     printf("Wrote %zu bytes to %s\n", entry_data.size(),
-            output_path.string().c_str());
+            path_to_u8(output_path).c_str());
 
     return 0;
   };

@@ -1,6 +1,10 @@
 #include <filesystem>
 #include <stdio.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <openssl/sha.h>
 
 #include <json.hpp>
@@ -9,6 +13,10 @@
 #include <mg/util/endian.hpp>
 #include <mg/util/fs.hpp>
 #include <mg/util/string.hpp>
+#include <mg/util/encoding.hpp>
+
+using mg::fs::path_from_u8;
+using mg::fs::path_to_u8;
 
 static std::string sha256(const std::string &data) {
   uint8_t digest[SHA256_DIGEST_LENGTH];
@@ -18,20 +26,28 @@ static std::string sha256(const std::string &data) {
 }
 
 int main(int argc, char **argv) {
-  if (argc != 3) {
-    fprintf(stderr, "%s script_text.mrg out.json\n", argv[0]);
+#ifdef _WIN32
+  ::SetConsoleOutputCP(CP_UTF8);
+#endif
+
+  const auto args = mg::get_utf8_args(argc, argv);
+  const char *prog = args.empty() ? "script_text_to_content_json" :
+                     args[0].c_str();
+
+  if (args.size() != 3) {
+    fprintf(stderr, "%s script_text.mrg out.json\n", prog);
     return -1;
   }
 
   // Name args
-  const char *script_text_filename = argv[1];
-  const char *output_filename = argv[2];
+  std::filesystem::path script_text_filename = path_from_u8(args[1]);
+  std::filesystem::path output_filename = path_from_u8(args[2]);
 
   // Try and load script_text
   std::string script_text_raw;
   if (!mg::fs::read_file(script_text_filename, script_text_raw)) {
     fprintf(stderr, "Failed to read script text from '%s'\n",
-            script_text_filename);
+            path_to_u8(script_text_filename).c_str());
     return -1;
   }
 
@@ -102,8 +118,22 @@ int main(int argc, char **argv) {
 
   // Serialize and emit
   const std::string serialized_json = j.dump(2);
+
+  std::filesystem::path output_dir = output_filename.parent_path();
+
+  if (!output_dir.empty()) {
+    std::error_code ec;
+    std::filesystem::create_directories(output_dir, ec);
+    if (ec) {
+      fprintf(stderr, "Failed to create output directory: %s: %s\n",
+                      path_to_u8(output_dir).c_str(), ec.message().c_str());
+      return -1;
+    }
+  }
+
   if (!mg::fs::write_file(output_filename, serialized_json)) {
-    fprintf(stderr, "Failed to write '%s'\n", output_filename);
+    fprintf(stderr, "Failed to write '%s'\n",
+            path_to_u8(output_filename).c_str());
     return -1;
   }
 

@@ -115,6 +115,7 @@ message(STATUS "IMAGEQUANT_LIBRARIES: ${IMAGEQUANT_LIBRARIES}")
 #
 add_library(mg_util
   src/util/fs.cpp
+  src/util/encoding.cpp
 )
 set_target_properties(mg_util
     PROPERTIES POSITION_INDEPENDENT_CODE ON

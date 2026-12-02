@@ -1,13 +1,19 @@
 #include <string>
 #include <cstdio>
-#include <cstring>
 #include <filesystem>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include <mg/data/cbg.hpp>
 #include <mg/util/fs.hpp>
 #include <mg/util/string.hpp>
+#include <mg/util/encoding.hpp>
 
 namespace fs = std::filesystem;
+using mg::fs::path_from_u8;
+using mg::fs::path_to_u8;
 using mg::string::toLower;
 
 static void usage(const char* prog) {
@@ -20,31 +26,37 @@ static void usage(const char* prog) {
 }
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+  ::SetConsoleOutputCP(CP_UTF8);
+#endif
+
+  const auto args = mg::get_utf8_args(argc, argv);
+  const char *prog = args.empty() ? "cbg_convert" : args[0].c_str();
+
   // Check arguments
   bool verify = false;
-  int arg_offset = 1;
+  size_t arg_offset = 1;
 
   // Parse --verify or -v option
-  if (argc > 1 && (!std::strcmp(argv[1], "-v") ||
-      !std::strcmp(argv[1], "--verify"))) {
+  if (args.size() > 1 && (args[1] == "-v" || args[1] == "--verify")) {
     verify = true;
     arg_offset++;
   }
 
-  if (argc > arg_offset && argv[arg_offset][0] == '-') {
-    fprintf(stderr, "Unknown option: %s\n", argv[arg_offset]);
-    usage(argv[0]);
+  if (args.size() > arg_offset && args[arg_offset][0] == '-') {
+    fprintf(stderr, "Unknown option: %s\n", args[arg_offset].c_str());
+    usage(prog);
     return -1;
   }
 
-  if (argc != arg_offset + 2 && argc != arg_offset + 3) {
-    usage(argv[0]);
+  if (args.size() != arg_offset + 2 && args.size() != arg_offset + 3) {
+    usage(prog);
     return -1;
   }
 
   // Read CBG file
   std::string cbg_data;
-  if (!mg::fs::read_file(argv[arg_offset], cbg_data)) {
+  if (!mg::fs::read_file(path_from_u8(args[arg_offset]), cbg_data)) {
     return -1;
   }
 
@@ -52,15 +64,15 @@ int main(int argc, char** argv) {
   mg::data::CompressedBG cbg(cbg_data);
   if (!cbg.is_valid()) {
     fprintf(stderr, "Failed to initialize CBG object from %s\n",
-                    argv[arg_offset]);
+                    args[arg_offset].c_str());
     return -1;
   }
 
   // Determine conversion direction based on number of arguments
-  if ((argc - arg_offset) == 2) {
+  if ((args.size() - arg_offset) == size_t(2)) {
     // CBG -> PNG conversion
-    fs::path output_path(argv[arg_offset + 1]);
-    std::string output_ext = toLower(output_path.extension().string());
+    fs::path output_path = path_from_u8(args[arg_offset + 1]);
+    std::string output_ext = toLower(path_to_u8(output_path.extension()));
 
     if (output_ext != ".png") {
       fprintf(stderr, "Output file must have .png extension "
@@ -69,8 +81,8 @@ int main(int argc, char** argv) {
     }
 
     // Log conversion direction
-    printf("Converting CBG to PNG: %s -> %s\n", argv[arg_offset],
-            argv[arg_offset + 1]);
+    printf("Converting CBG to PNG: %s -> %s\n", args[arg_offset].c_str(),
+            args[arg_offset + 1].c_str());
 
     // Convert CBG to PNG
     std::string png_output;
@@ -86,20 +98,20 @@ int main(int argc, char** argv) {
       fs::create_directories(output_dir, ec);
       if (ec) {
         fprintf(stderr, "Failed to create output directory: %s: %s\n",
-                        output_dir.string().c_str(), ec.message().c_str());
+                        path_to_u8(output_dir).c_str(), ec.message().c_str());
         return -1;
       }
     }
 
     // Write output PNG
-    if (!mg::fs::write_file(argv[arg_offset + 1], png_output)) {
+    if (!mg::fs::write_file(output_path, png_output)) {
       return -1;
     }
-    printf("Wrote %s\n", argv[arg_offset + 1]);
+    printf("Wrote %s\n", args[arg_offset + 1].c_str());
   } else {
     // PNG -> CBG conversion
-    fs::path output_path(argv[arg_offset + 2]);
-    std::string output_ext = toLower(output_path.extension().string());
+    fs::path output_path = path_from_u8(args[arg_offset + 2]);
+    std::string output_ext = toLower(path_to_u8(output_path.extension()));
 
     if (output_ext != ".cbg") {
       fprintf(stderr, "Output file must have .cbg extension "
@@ -109,13 +121,13 @@ int main(int argc, char** argv) {
 
     // Read PNG file
     std::string png_data;
-    if (!mg::fs::read_file(argv[arg_offset + 1], png_data)) {
+    if (!mg::fs::read_file(path_from_u8(args[arg_offset + 1]), png_data)) {
       return -1;
     }
 
     // Log conversion direction
-    printf("Converting PNG to CBG: %s -> %s\n",
-            argv[arg_offset + 1], argv[arg_offset + 2]);
+    printf("Converting PNG to CBG: %s -> %s\n", args[arg_offset + 1].c_str(),
+            args[arg_offset + 2].c_str());
 
     // Convert PNG to CBG
     if (!cbg.img_read(png_data)) {
@@ -137,16 +149,16 @@ int main(int argc, char** argv) {
       fs::create_directories(output_dir, ec);
       if (ec) {
         fprintf(stderr, "Failed to create output directory: %s: %s\n",
-                        output_dir.string().c_str(), ec.message().c_str());
+                        path_to_u8(output_dir).c_str(), ec.message().c_str());
         return -1;
       }
     }
 
     // Write to file
-    if (!mg::fs::write_file(argv[arg_offset + 2], output_data)) {
+    if (!mg::fs::write_file(output_path, output_data)) {
       return -1;
     }
-    printf("Wrote %s\n", argv[arg_offset + 2]);
+    printf("Wrote %s\n", args[arg_offset + 2].c_str());
 
     // Convert back to PNG for verification if requested
     if (verify) {
@@ -156,14 +168,14 @@ int main(int argc, char** argv) {
         return -1;
       }
 
-      output_path.replace_filename(
-             output_path.stem().string() + "_verify.png");
+      output_path.replace_filename(path_from_u8(
+             path_to_u8(output_path.stem()) + "_verify.png"));
 
       // Write verification PNG
-      if (!mg::fs::write_file(output_path.string().c_str(), png_output)) {
+      if (!mg::fs::write_file(output_path, png_output)) {
         return -1;
       }
-      printf("Wrote verification PNG: %s\n", output_path.string().c_str());
+      printf("Wrote verification PNG: %s\n", path_to_u8(output_path).c_str());
     }
   }
 

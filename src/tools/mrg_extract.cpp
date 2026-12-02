@@ -2,10 +2,18 @@
 #include <set>
 #include <stdio.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <mg/data/mrg.hpp>
 #include <mg/data/nam.hpp>
 #include <mg/util/fs.hpp>
 #include <mg/util/string.hpp>
+#include <mg/util/encoding.hpp>
+
+using mg::fs::path_from_u8;
+using mg::fs::path_to_u8;
 
 static void usage(const char *program_name) {
   fprintf(stderr, "%s [-i index...] input_basename [output_dir]\n",
@@ -13,16 +21,24 @@ static void usage(const char *program_name) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+  ::SetConsoleOutputCP(CP_UTF8);
+#endif
+
   // Parse args
   bool targeted_extract = false;
   std::set<long> extract_indices;
 
-  const char *input_basename = nullptr;
-  const char *output_path = nullptr;
-  for (int i = 1; i < argc; i++) {
-    if (!strcmp("-i", argv[i])) {
+  const auto args = mg::get_utf8_args(argc, argv);
+  const char *prog = args.empty() ? "mrg_extract" : args[0].c_str();
+
+  std::filesystem::path input_basepath;
+  std::filesystem::path output_path;
+  for (size_t i = 1; i < args.size(); i++) {
+    if (args[i] == "-i") {
       // Check it is followed by an index
-      if (i + 1 >= argc) {
+      if (i + 1 >= args.size() || args[i + 1].empty() ||
+          args[i + 1][0] == '-') {
         fprintf(stderr, "Missing argument for -i\n");
         return -1;
       }
@@ -30,9 +46,10 @@ int main(int argc, char **argv) {
       // Entry specifier
       targeted_extract = true;
       char *endptr;
-      long extract_idx = strtol(argv[i + 1], &endptr, 0);
-      if (endptr == argv[i + 1]) {
-        fprintf(stderr, "Failed to parse index '%s'\n", argv[i + 1]);
+      long extract_idx = strtol(args[i + 1].c_str(), &endptr, 0);
+      if (endptr == args[i + 1].c_str() || *endptr != '\0') {
+        fprintf(stderr, "Failed to parse index '%s'\n", args[i + 1].c_str());
+        usage(prog);
         return -1;
       }
 
@@ -45,50 +62,53 @@ int main(int argc, char **argv) {
     }
 
     // Basename?
-    if (input_basename == nullptr) {
-      input_basename = argv[i];
+    if (input_basepath.empty()) {
+      input_basepath = path_from_u8(args[i]);
       continue;
     }
 
     // Output dir?
-    if (output_path == nullptr) {
-      output_path = argv[i];
+    if (output_path.empty()) {
+      output_path = path_from_u8(args[i]);
       continue;
     }
 
     // Invalid state
-    usage(argv[0]);
+    usage(prog);
     return -1;
   }
 
   // Check args are OK
-  if (input_basename == nullptr) {
-    usage(argv[0]);
+  if (input_basepath.empty()) {
+    usage(prog);
     return -1;
   }
 
   // Test for input files
-  const std::string hed_filename = mg::string::format("%s.hed", input_basename);
-  const std::string mrg_filename = mg::string::format("%s.mrg", input_basename);
+  std::filesystem::path hed_path = input_basepath;
+  std::filesystem::path mrg_path = input_basepath;
+  hed_path.replace_extension(".hed");
+  mrg_path.replace_extension(".mrg");
 
   // Read raw data for hed file
   std::string hed_raw;
-  if (!mg::fs::read_file(hed_filename.c_str(), hed_raw)) {
+  if (!mg::fs::read_file(hed_path, hed_raw)) {
     return -1;
   }
 
   // Try and map the mrg data
   std::shared_ptr<mg::fs::MappedFile> mrg_data =
-      mg::fs::MappedFile::open(mrg_filename.c_str());
+      mg::fs::MappedFile::open(mrg_path);
   if (mrg_data == nullptr) {
     return -1;
   }
 
   // Try and read the NAM table as well. If we can't that's OK
-  const std::string nam_filename = mg::string::format("%s.nam", input_basename);
+  std::filesystem::path nam_path = input_basepath;
+  nam_path.replace_extension(".nam");
   std::string nam_raw;
   mg::data::Nam nam;
-  const bool has_nam = mg::fs::read_file(nam_filename.c_str(), nam_raw) &&
+  const bool has_nam = mg::fs::read_file(nam_path, nam_raw) &&
                        nam_read(nam_raw, nam);
 
   // Parse the MRG data
@@ -107,16 +127,19 @@ int main(int argc, char **argv) {
   }
 
   // Ensure output dir exists
-  std::filesystem::path output_dir = output_path ? output_path : ".";
-  if (!std::filesystem::exists(output_dir) &&
-      !std::filesystem::create_directories(output_dir)) {
-    fprintf(stderr, "Failed to create output path '%s'\n", output_dir.string().c_str());
-    return -1;
+  std::filesystem::path output_dir = !output_path.empty() ? output_path : ".";
+  if (!output_dir.empty()) {
+    std::error_code ec;
+    std::filesystem::create_directories(output_dir, ec);
+    if (ec) {
+      fprintf(stderr, "Failed to create output directory: %s: %s\n",
+                      path_to_u8(output_dir).c_str(), ec.message().c_str());
+      return -1;
+    }
   }
 
   // Utility method to write an index to an output file
-  const std::string output_basename =
-      (std::filesystem::path(input_basename)).stem().string();
+  std::string output_basename = path_to_u8(input_basepath.stem());
   auto write_entry = [&](unsigned index) -> int {
     std::string output_filename =
         mg::string::format("%s.%08lu.dat", output_basename.c_str(), index);
@@ -129,13 +152,12 @@ int main(int argc, char **argv) {
     }
 
     auto entry_data = mrg->entry_data(index);
-    std::filesystem::path output_path = output_dir;
-    output_path.append(output_filename);
-    if (!mg::fs::write_file(output_path.string().c_str(), entry_data)) {
+    output_path = output_dir / path_from_u8(output_filename);
+    if (!mg::fs::write_file(output_path, entry_data)) {
       return -1;
     }
     printf("Wrote %zu bytes to %s\n", entry_data.size(),
-            output_path.string().c_str());
+            path_to_u8(output_path).c_str());
 
     return 0;
   };

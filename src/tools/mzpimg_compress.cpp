@@ -3,8 +3,17 @@
 #include <exception>
 #include <filesystem>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <mg/data/mzpimage.hpp>
 #include <mg/util/fs.hpp>
+#include <mg/util/encoding.hpp>
+
+using mg::fs::path_from_u8;
+using mg::fs::path_to_u8;
+
 
 static void usage(const char *prog) {
   fprintf(stderr, "Usage: %s [options] input.png [output.mzp]\n", prog);
@@ -22,75 +31,79 @@ static void usage(const char *prog) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+  ::SetConsoleOutputCP(CP_UTF8);
+#endif
+
+  const auto args = mg::get_utf8_args(argc, argv);
+  const char *prog = args.empty() ? "mzpimg_compress" : args[0].c_str();
+
   int compression_level = 2;
-  const char *input_path = nullptr;
-  const char *output_path = nullptr;
-  const char *template_mzp_path = nullptr;
+  std::filesystem::path input_path;
+  std::filesystem::path output_path;
+  std::filesystem::path template_mzp_path;
   bool overlap = false;
 
-  for (int i = 1; i < argc; i++) {
-    std::string arg = argv[i];
-
-    if (arg == "-c" || arg == "--compression-level") {
-      if (i + 1 >= argc || argv[i + 1][0] == '\0' || argv[i + 1][0] == '-') {
+  for (size_t i = 1; i < args.size(); i++) {
+    if (args[i] == "-c" || args[i] == "--compression-level") {
+      if (i + 1 >= args.size() || args[i + 1].empty() ||
+          args[i + 1][0] == '-') {
         fprintf(stderr, "Option --compression-level "
                         "requires an argument.\n");
-        usage(argv[0]);
+        usage(prog);
         return -1;
       }
       try {
-        compression_level = std::stoi(argv[++i]);
+        compression_level = std::stoi(args[++i]);
       } catch (const std::exception&) {
         fprintf(stderr, "Invalid integer for compression level: %s\n",
-                        argv[i]);
-        usage(argv[0]);
+                        args[i].c_str());
+        usage(prog);
         return -1;
       }
       if (compression_level < 0 || compression_level > 2) {
         fprintf(stderr, "Invalid compression level: %d. "
                         "Valid levels are 0, 1, or 2.\n", compression_level);
-        usage(argv[0]);
+        usage(prog);
         return -1;
       }
-    } else if (arg == "-t" || arg == "--template") {
-      if (i + 1 >= argc || argv[i + 1][0] == '\0' || argv[i + 1][0] == '-') {
+    } else if (args[i] == "-t" || args[i] == "--template") {
+      if (i + 1 >= args.size() || args[i + 1].empty() ||
+          args[i + 1][0] == '-') {
         fprintf(stderr, "Option --template requires an argument.\n");
-        usage(argv[0]);
+        usage(prog);
         return -1;
       }
-      template_mzp_path = argv[++i];
-    } else if (arg == "-o" || arg == "--overlap") {
+      template_mzp_path = path_from_u8(args[++i]);
+    } else if (args[i] == "-o" || args[i] == "--overlap") {
       overlap = true;
-    } else if (arg[0] == '\0' || arg[0] == '-') {
-      fprintf(stderr, "Unknown option or empty argument: %s\n", argv[i]);
-      usage(argv[0]);
+    } else if (args[i].empty() || args[i][0] == '-') {
+      fprintf(stderr, "Unknown option or empty argument: %s\n",
+                      args[i].c_str());
+      usage(prog);
       return -1;
-    } else if (input_path == nullptr) {
-      input_path = arg.c_str();
-    } else if (output_path == nullptr) {
-      output_path = arg.c_str();
+    } else if (input_path.empty()) {
+      input_path = path_from_u8(args[i]);
+    } else if (output_path.empty()) {
+      output_path = path_from_u8(args[i]);
     } else {
-      fprintf(stderr, "Too many arguments: %s\n", arg.c_str());
-      usage(argv[0]);
+      fprintf(stderr, "Too many arguments: %s\n", args[i].c_str());
+      usage(prog);
       return -1;
     }
   }
 
-  if (input_path == nullptr) {
-    usage(argv[0]);
+  if (input_path.empty()) {
+    usage(prog);
     return -1;
   }
 
   std::filesystem::path mzp_path = input_path;
   mzp_path.replace_extension(".mzp");
 
-  if (input_path == nullptr) {
-    output_path = mzp_path.string().c_str();
-  }
+  if (output_path.empty()) output_path = mzp_path;
 
-  if (template_mzp_path == nullptr) {
-    template_mzp_path = mzp_path.string().c_str();
-  }
+  if (template_mzp_path.empty()) template_mzp_path = mzp_path;
 
   std::string png_data;
   if (!mg::fs::read_file(input_path, png_data)) {
@@ -103,14 +116,15 @@ int main(int argc, char **argv) {
       return -1;
     }
   } else {
-    fprintf(stderr, "Template MZP file not found: %s\n", template_mzp_path);
+    fprintf(stderr, "Template MZP file not found: %s\n",
+                    path_to_u8(template_mzp_path).c_str());
     return -1;
   }
 
   mg::data::MzpImage mzpImg(mzp_data);
   if (!mzpImg.is_valid()) {
     fprintf(stderr, "Failed to parse template MZP file: %s\n",
-                    template_mzp_path);
+                    path_to_u8(template_mzp_path).c_str());
     return -1;
   }
 
@@ -125,15 +139,14 @@ int main(int argc, char **argv) {
     return -1;
   }
 
-  std::filesystem::path output_dir =
-       std::filesystem::path(output_path).parent_path();
+  std::filesystem::path output_dir = output_path.parent_path();
 
   if (!output_dir.empty()) {
     std::error_code ec;
     std::filesystem::create_directories(output_dir, ec);
     if (ec) {
       fprintf(stderr, "Failed to create output directory: %s: %s\n",
-                      output_dir.string().c_str(), ec.message().c_str());
+                      path_to_u8(output_dir).c_str(), ec.message().c_str());
       return -1;
     }
   }
@@ -142,6 +155,6 @@ int main(int argc, char **argv) {
     return -1;
   }
 
-  printf("MzpImage written to %s\n", output_path);
+  printf("MzpImage written to %s\n", path_to_u8(output_path).c_str());
   return 0;
 }

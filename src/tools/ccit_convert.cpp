@@ -1,10 +1,17 @@
 #include <string>
-#include <cstring>
 #include <cstdio>
 #include <filesystem>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <mg/data/ccit.hpp>
 #include <mg/util/fs.hpp>
+#include <mg/util/encoding.hpp>
+
+using mg::fs::path_from_u8;
+using mg::fs::path_to_u8;
 
 static void usage(const char *program_name) {
   fprintf(stderr, "Usage: %s [-h] [-c] [-p PATH] file\n", program_name);
@@ -23,40 +30,48 @@ static void short_usage(const char *program_name) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+  ::SetConsoleOutputCP(CP_UTF8);
+#endif
+
+  const auto args = mg::get_utf8_args(argc, argv);
+  const char *prog = args.empty() ? "ccit_convert" : args[0].c_str();
+
   // Parse arguments
   bool to_ccit = false;
   std::filesystem::path input_file, output_path;
 
-  for (int i = 1; i < argc; ++i) {
-    if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
-      usage(argv[0]);
+  for (size_t i = 1; i < args.size(); ++i) {
+    if (args[i] == "-h" || args[i] ==  "--help") {
+      usage(prog);
       return 0;
-    }
-    if (!strcmp(argv[i], "-c") || !strcmp(argv[i], "--ccit")) {
+    } else if (args[i] == "-c" || args[i] == "--ccit") {
       to_ccit = true;
-    } else if (!strcmp(argv[i], "-p") || !strcmp(argv[i], "--path")) {
-      if (i + 1 >= argc || argv[i + 1][0] == '\0' || argv[i + 1][0] == '-') {
+    } else if (args[i] == "-p" || args[i] == "--path") {
+      if (i + 1 >= args.size() || args[i + 1].empty() ||
+          args[i + 1][0] == '-') {
         fprintf(stderr, "Error: --path requires an argument.\n");
-        short_usage(argv[0]);
+        short_usage(prog);
         return -1;
       }
-      output_path = argv[++i];
-    } else if (argv[i][0] == '\0' || argv[i][0] == '-') {
-      fprintf(stderr, "Unknown option or empty argument: %s\n", argv[i]);
-      short_usage(argv[0]);
+      output_path = path_from_u8(args[++i]);
+    } else if (args[i].empty() || args[i][0] == '-') {
+      fprintf(stderr, "Unknown option or empty argument: %s\n",
+                      args[i].c_str());
+      short_usage(prog);
       return -1;
     } else if (input_file.empty()) {
-      input_file = argv[i];
+      input_file = path_from_u8(args[i]);
     } else {
-      fprintf(stderr, "Error: Multiple input files: %s\n", argv[i]);
-      short_usage(argv[0]);
+      fprintf(stderr, "Error: Multiple input files: %s\n", args[i].c_str());
+      short_usage(prog);
       return -1;
     }
   }
 
   if (input_file.empty()) {
     fprintf(stderr, "Error: No input file specified.\n");
-    short_usage(argv[0]);
+    short_usage(prog);
     return -1;
   }
 
@@ -66,12 +81,12 @@ int main(int argc, char **argv) {
     output_path.replace_extension(to_ccit ? ".ccit" : ".txt");
   }
 
-  printf("Converting %s to %s\n", input_file.string().c_str(),
-          output_path.string().c_str());
+  printf("Converting %s to %s\n", path_to_u8(input_file).c_str(),
+          path_to_u8(output_path).c_str());
 
   // Read input file
   std::string input_data;
-  if (!mg::fs::read_file(input_file.string().c_str(), input_data)) {
+  if (!mg::fs::read_file(input_file, input_data)) {
     return -1;
   }
 
@@ -96,13 +111,13 @@ int main(int argc, char **argv) {
     std::filesystem::create_directories(output_dir, ec);
     if (ec) {
       fprintf(stderr, "Failed to create output directory: %s: %s\n",
-                      output_dir.string().c_str(), ec.message().c_str());
+                      path_to_u8(output_dir).c_str(), ec.message().c_str());
       return -1;
     }
   }
 
   // Write output file
-  if (!mg::fs::write_file(output_path.string().c_str(), output_data)) {
+  if (!mg::fs::write_file(output_path, output_data)) {
     return -1;
   }
 

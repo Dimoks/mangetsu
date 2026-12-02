@@ -3,44 +3,63 @@
 #include <mg/data/nxx.hpp>
 #include <mg/util/fs.hpp>
 #include <mg/util/string.hpp>
+#include <mg/util/encoding.hpp>
 
 #include <filesystem>
 #include <sstream>
 #include <string>
 #include <stdio.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+using mg::fs::path_from_u8;
+using mg::fs::path_to_u8;
+
+static void usage(const char *prog) {
+  fprintf(stderr, "%s output_basename [--names name_list] inputs...\n", prog);
+}
+
 int main(int argc, char **argv) {
-  if (argc < 3) {
-    fprintf(stderr, "%s output_basename [--names name_list] inputs...\n",
-            argv[0]);
+#ifdef _WIN32
+  ::SetConsoleOutputCP(CP_UTF8);
+#endif
+
+  const auto args = mg::get_utf8_args(argc, argv);
+  const char *prog = args.empty() ? "mrg_pack" : args[0].c_str();
+
+  if (args.size() < 3) {
+    usage(prog);
     return -1;
   }
 
   // Parse args
-  const char *output_basename = argv[1];
-  const char *names_file = nullptr;
-  std::vector<const char *> inputs;
-  for (int i = 2; i < argc; i++) {
+  std::filesystem::path output_basepath = path_from_u8(args[1]);
+  std::filesystem::path names_file;
+  std::vector<std::filesystem::path> inputs;
+  for (size_t i = 2; i < args.size(); i++) {
     // Is this a names flag?
-    if (!strcmp("--names", argv[i])) {
+    if (args[i] == "--names") {
       // Do we have the next arg?
-      if (i + 1 >= argc) {
+      if (i + 1 >= args.size() || args[i + 1].empty()) {
         fprintf(stderr, "Missing argument for --names\n");
+        usage(prog);
         return -1;
       }
-      names_file = argv[i + 1];
+      names_file = path_from_u8(args[i + 1]);
       // Advance arg pointer past filename
       i++;
       continue;
     }
 
     // If it's not a flag, add it to the list of input files
-    inputs.emplace_back(argv[i]);
+    inputs.emplace_back(path_from_u8(args[i]));
   }
 
   // Read in each source file to a MRG entry
   mg::data::Mrg mrg;
-  for (const char *input : inputs) {
+  for (const auto &input : inputs) {
     std::string data;
     if (!mg::fs::read_file(input, data)) {
       return -1;
@@ -65,7 +84,7 @@ int main(int argc, char **argv) {
 
   // If we were given a name file, create a NAM file as well
   mg::data::Nam nam;
-  if (names_file != nullptr) {
+  if (!names_file.empty()) {
     std::string name_data;
     if (!mg::fs::read_file(names_file, name_data)) {
       return -1;
@@ -87,12 +106,26 @@ int main(int argc, char **argv) {
   }
 
   // Write outputs
-  std::string hed_filename = mg::string::format("%s.hed", output_basename);
-  std::string mrg_filename = mg::string::format("%s.mrg", output_basename);
-  if (!mg::fs::write_file(hed_filename.c_str(), hed_out)) {
+  std::filesystem::path hed_path = output_basepath;
+  std::filesystem::path mrg_path = output_basepath;
+  hed_path.replace_extension(".hed");
+  mrg_path.replace_extension(".mrg");
+  std::filesystem::path output_dir = output_basepath.parent_path();
+
+  if (!output_dir.empty()) {
+    std::error_code ec;
+    std::filesystem::create_directories(output_dir, ec);
+    if (ec) {
+      fprintf(stderr, "Failed to create output directory: %s: %s\n",
+                      path_to_u8(output_dir).c_str(), ec.message().c_str());
+      return -1;
+    }
+  }
+
+  if (!mg::fs::write_file(hed_path, hed_out)) {
     return -1;
   }
-  if (!mg::fs::write_file(mrg_filename.c_str(), mrg_out)) {
+  if (!mg::fs::write_file(mrg_path, mrg_out)) {
     return -1;
   }
 
@@ -104,8 +137,9 @@ int main(int argc, char **argv) {
       return -1;
     }
 
-    std::string nam_filename = mg::string::format("%s.nam", output_basename);
-    if (!mg::fs::write_file(nam_filename.c_str(), nam_out)) {
+    std::filesystem::path nam_path = output_basepath;
+    nam_path.replace_extension(".nam");
+    if (!mg::fs::write_file(nam_path, nam_out)) {
       return -1;
     }
   }
