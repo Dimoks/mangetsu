@@ -135,6 +135,7 @@ add_library(mg_data
   src/data/bitstream.cpp
   src/data/cbg.cpp
   src/data/lenzu.cpp
+  src/data/ccit.cpp
 )
 target_include_directories(mg_data PUBLIC
     ${CMAKE_SOURCE_DIR}/include
@@ -408,6 +409,14 @@ add_executable(lenzu_decompress
     src/tools/lenzu_decompress.cpp
 )
 target_link_libraries(lenzu_decompress PRIVATE
+    mg_data
+    mg_filesystem
+)
+
+add_executable(ccit_convert
+    src/tools/ccit_convert.cpp
+)
+target_link_libraries(ccit_convert PRIVATE
     mg_data
     mg_filesystem
 )
