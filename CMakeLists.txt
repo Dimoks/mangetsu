@@ -134,6 +134,7 @@ add_library(mg_data
   src/data/mzpimage.cpp
   src/data/bitstream.cpp
   src/data/cbg.cpp
+  src/data/lenzu.cpp
 )
 target_include_directories(mg_data PUBLIC
     ${CMAKE_SOURCE_DIR}/include
@@ -401,6 +402,14 @@ target_link_libraries(cbg_convert PRIVATE
     mg_data
     mg_filesystem
     ${PNG_LIBRARIES}
+)
+
+add_executable(lenzu_decompress
+    src/tools/lenzu_decompress.cpp
+)
+target_link_libraries(lenzu_decompress PRIVATE
+    mg_data
+    mg_filesystem
 )
 
 include(cmake/Install.cmake) # installation configuration
