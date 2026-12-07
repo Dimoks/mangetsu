@@ -132,6 +132,8 @@ add_library(mg_data
   src/data/hep.cpp
   src/data/quantize.cpp
   src/data/mzpimage.cpp
+  src/data/bitstream.cpp
+  src/data/cbg.cpp
 )
 target_include_directories(mg_data PUBLIC
     ${CMAKE_SOURCE_DIR}/include
@@ -387,6 +389,18 @@ add_executable(hfa_extract
 target_link_libraries(hfa_extract PRIVATE
     mg_data
     mg_filesystem
+)
+
+add_executable(cbg_convert
+    src/tools/cbg_convert.cpp
+)
+target_include_directories(cbg_convert PRIVATE
+    ${PNG_INCLUDE_DIRS}
+)
+target_link_libraries(cbg_convert PRIVATE
+    mg_data
+    mg_filesystem
+    ${PNG_LIBRARIES}
 )
 
 include(cmake/Install.cmake) # installation configuration
