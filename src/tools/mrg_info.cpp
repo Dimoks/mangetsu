@@ -2,62 +2,80 @@
 #include <mg/data/nam.hpp>
 #include <mg/util/fs.hpp>
 #include <mg/util/string.hpp>
+#include <mg/util/encoding.hpp>
 
 #include <filesystem>
 #include <stdio.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+namespace fs = std::filesystem;
+using mg::fs::path_from_u8;
+using mg::fs::path_to_u8;
 
 static void usage(const char *program_name) {
   fprintf(stderr, "%s [--csv] input_basename\n", program_name);
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+  ::SetConsoleOutputCP(CP_UTF8);
+#endif
+
   // Parse args
   bool csv = false;
-  const char *input_basename = nullptr;
+  std::filesystem::path input_basepath;
 
-  for (int i = 1; i < argc; i++) {
-    if (!strcmp(argv[i], "--csv")) {
+  const auto args = mg::get_utf8_args(argc, argv);
+  const char *prog = args.empty() ? "mrg_info" : args[0].c_str();
+
+  for (size_t i = 1; i < args.size(); i++) {
+    if (args[i] == "--csv") {
       csv = true;
       continue;
     }
-    if (input_basename == nullptr) {
-      input_basename = argv[i];
+    if (input_basepath.empty()) {
+      input_basepath = path_from_u8(args[i]);
       continue;
     }
-    usage(argv[0]);
+    usage(prog);
     return -1;
   }
 
-  if (input_basename == nullptr) {
-    usage(argv[0]);
+  if (input_basepath.empty()) {
+    usage(prog);
     return -1;
   }
 
   // Test for input files
-  const std::string hed_filename = mg::string::format("%s.hed", input_basename);
-  const std::string mrg_filename = mg::string::format("%s.mrg", input_basename);
+  std::filesystem::path hed_path = input_basepath;
+  std::filesystem::path mrg_path = input_basepath;
+  hed_path.replace_extension(".hed");
+  mrg_path.replace_extension(".mrg");
 
-  if (!std::filesystem::is_regular_file(hed_filename) ||
-      !std::filesystem::is_regular_file(mrg_filename)) {
-    fprintf(stderr, "Archive %s does not exist.\n", input_basename);
+  if (!std::filesystem::is_regular_file(hed_path) ||
+      !std::filesystem::is_regular_file(mrg_path)) {
+    fprintf(stderr, "Archive %s does not exist.\n",
+            path_to_u8(input_basepath).c_str());
     return -1;
   }
 
   // Read raw data for hed files
   std::string hed_raw;
-  if (!mg::fs::read_file(hed_filename.c_str(), hed_raw)) {
-    return -1;
-  }
+  if (!mg::fs::read_file(hed_path, hed_raw)) return -1;
 
   // Try and map the mrg data
   std::vector<mg::data::Mrg::PackedEntryHeader> entries;
   if (!mg::data::mrg_read_headers(hed_raw, entries)) return -1;
 
   // Try and read the NAM table as well. If we can't that's OK
-  const std::string nam_filename = mg::string::format("%s.nam", input_basename);
+  std::filesystem::path nam_path = input_basepath;
+  nam_path.replace_extension(".nam");
   std::string nam_raw;
   mg::data::Nam nam;
-  const bool has_nam = mg::fs::read_file(nam_filename.c_str(), nam_raw) &&
+  const bool has_nam = mg::fs::read_file(nam_path, nam_raw) &&
                        nam_read(nam_raw, nam);
 
   // If we have a NAM and MRG, assert that the filename count matches the entry

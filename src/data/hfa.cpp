@@ -3,6 +3,7 @@
 
 #include <mg/data/hfa.hpp>
 #include <mg/util/endian.hpp>
+#include <mg/util/encoding.hpp>
 
 namespace mg::data {
 
@@ -215,7 +216,17 @@ void HfaArchive::open(std::shared_ptr<mg::fs::MappedFile> file) {
     Hfa::PackedEntryHeader entry =
         *reinterpret_cast<const Hfa::PackedEntryHeader *>(data + offset);
     entry.to_host_order();
-    std::string filename(entry.filename, strnlen(entry.filename, 96));
+    std::string raw(entry.filename, strnlen(entry.filename, 96));
+    std::string filename;
+    if (!is_valid_utf8(raw)) {
+      fprintf(stderr, "Invalid UTF-8 in the name of file #%zu, '%s', "
+                      "in archive '%s'; decoding from Shift-JIS.",
+                      _entries.size(), raw.c_str(), _path.c_str());
+      filename = sjis_to_utf8(raw);
+      fprintf(stderr, "Decoded name: %s\n", filename.c_str());
+    } else {
+      filename = raw;
+    }
 
     // Handle duplicate filenames by appending (N) before extension
     std::string unique_filename = filename;
@@ -261,8 +272,14 @@ void HfaArchive::close() {
 // Add a new file entry to the archive at specified index
 ssize_t HfaArchive::add_entry(const std::string &filename,
                               const std::string &data, ssize_t index) {
+
+ std::string filename_for_size = filename;
+
+// Uncomment for archives that store filenames in Shift-JIS:
+// filename_for_size = utf8_to_sjis(filename);
+
   // Check if filename is too long
-  if (filename.size() > 95) {
+  if (filename_for_size.size() > 95) {
     fprintf(stderr, "Filename too long: %s\n", filename.c_str());
     return -1;
   }
@@ -339,6 +356,9 @@ bool HfaArchive::hfa_write(std::string &output, size_t alignment,
     Hfa::PackedEntryHeader entry_header = {};
     // Ensure filename fits in 96 bytes (95 chars + null terminator)
     std::string filename = entry->filename();
+
+// Uncomment for archives that store filenames in Shift-JIS:
+//  filename = utf8_to_sjis(filename);
 
     if (filename.size() > 95) {
       fprintf(stderr, "Filename too long: %s\n", filename.c_str());

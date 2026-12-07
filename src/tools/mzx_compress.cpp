@@ -1,10 +1,18 @@
 #include <mg/data/mzx.hpp>
 #include <mg/util/fs.hpp>
+#include <mg/util/encoding.hpp>
 
 #include <stdio.h>
 #include <string>
 #include <exception>
 #include <filesystem>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+using mg::fs::path_from_u8;
+using mg::fs::path_to_u8;
 
 static void usage(const char* program_name) {
   fprintf(stderr, "%s [-i, --invert] infile outfile [compression_level]\n",
@@ -16,48 +24,57 @@ static void usage(const char* program_name) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+  ::SetConsoleOutputCP(CP_UTF8);
+#endif
+
+  const auto args = mg::get_utf8_args(argc, argv);
+  const char *prog = args.empty() ? "mzx_compress" : args[0].c_str();
+
   // Parse args
   bool invert = false;
   bool compression_level_set = false;
   int compression_level = 2;
-  const char *input_path = nullptr;
-  const char *output_path = nullptr;
+  std::filesystem::path input_path;
+  std::filesystem::path output_path;
 
-  for (int i = 1; i < argc; i++) {
-    if (!strcmp(argv[i], "-i") || !strcmp(argv[i], "--invert")) {
+  for (size_t i = 1; i < args.size(); i++) {
+    if (args[i] == "-i" || args[i] == "--invert") {
       invert = true;
-    } else if (argv[i][0] == '\0' || argv[i][0] == '-') {
-      fprintf(stderr, "Unknown option or empty argument: %s\n", argv[i]);
-      usage(argv[0]);
+    } else if (args[i].empty() || args[i][0] == '-') {
+      fprintf(stderr, "Unknown option or empty argument: %s\n",
+                      args[i].c_str());
+      usage(prog);
       return -1;
-    } else if (input_path == nullptr) {
-      input_path = argv[i];
-    } else if (output_path == nullptr) {
-      output_path = argv[i];
+    } else if (input_path.empty()) {
+      input_path = path_from_u8(args[i]);
+    } else if (output_path.empty()) {
+      output_path = path_from_u8(args[i]);
     } else if (!compression_level_set) {
       try {
-        compression_level = std::stoi(argv[i]);
+        compression_level = std::stoi(args[i]);
       } catch (const std::exception&) {
-        fprintf(stderr, "Invalid integer for compression level: %s\n", argv[i]);
-        usage(argv[0]);
+        fprintf(stderr, "Invalid integer for compression level: %s\n",
+                        args[i].c_str());
+        usage(prog);
         return -1;
       }
       if (compression_level < 0 || compression_level > 2) {
         fprintf(stderr, "Invalid compression level: use 0, 1, or 2\n");
-        usage(argv[0]);
+        usage(prog);
         return -1;
       }
       compression_level_set = true;
     } else {
-      fprintf(stderr, "Too many arguments: %s\n", argv[i]);
-      usage(argv[0]);
+      fprintf(stderr, "Too many arguments: %s\n", args[i].c_str());
+      usage(prog);
       return -1;
     }
   }
 
   // Check args are OK
-  if (input_path == nullptr || output_path == nullptr) {
-    usage(argv[0]);
+  if (input_path.empty() || output_path.empty()) {
+    usage(prog);
     return -1;
   }
 
@@ -74,15 +91,14 @@ int main(int argc, char **argv) {
     return -1;
   }
 
-  std::filesystem::path output_dir =
-       std::filesystem::path(output_path).parent_path();
+  std::filesystem::path output_dir = output_path.parent_path();
 
   if (!output_dir.empty()) {
     std::error_code ec;
     std::filesystem::create_directories(output_dir, ec);
     if (ec) {
       fprintf(stderr, "Failed to create output directory: %s: %s\n",
-                      output_dir.string().c_str(), ec.message().c_str());
+                      path_to_u8(output_dir).c_str(), ec.message().c_str());
       return -1;
     }
   }

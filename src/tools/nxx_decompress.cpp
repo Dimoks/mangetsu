@@ -1,18 +1,33 @@
 #include <mg/data/nxx.hpp>
 #include <mg/util/fs.hpp>
+#include <mg/util/encoding.hpp>
 
 #include <filesystem>
 #include <stdio.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+using mg::fs::path_from_u8;
+using mg::fs::path_to_u8;
+
 int main(int argc, char **argv) {
-  if (argc != 3) {
-    fprintf(stderr, "%s input output\n", argv[0]);
+#ifdef _WIN32
+  ::SetConsoleOutputCP(CP_UTF8);
+#endif
+
+  const auto args = mg::get_utf8_args(argc, argv);
+  const char *prog = args.empty() ? "nxx_decompress" : args[0].c_str();
+
+  if (args.size() != 3) {
+    fprintf(stderr, "%s input output\n", prog);
     return -1;
   }
 
   // Name args
-  const char *input_file = argv[1];
-  const char *output_file = argv[2];
+  std::filesystem::path input_file = path_from_u8(args[1]);
+  std::filesystem::path output_file = path_from_u8(args[2]);
 
   // Read raw input data
   std::string raw;
@@ -27,15 +42,14 @@ int main(int argc, char **argv) {
     return -1;
   }
 
-  std::filesystem::path output_dir =
-       std::filesystem::path(output_file).parent_path();
+  std::filesystem::path output_dir = output_file.parent_path();
 
   if (!output_dir.empty()) {
     std::error_code ec;
     std::filesystem::create_directories(output_dir, ec);
     if (ec) {
       fprintf(stderr, "Failed to create output directory: %s: %s\n",
-                      output_dir.string().c_str(), ec.message().c_str());
+                      path_to_u8(output_dir).c_str(), ec.message().c_str());
       return -1;
     }
   }

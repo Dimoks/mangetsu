@@ -2,6 +2,11 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <filesystem>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include <GL/gl.h>
 #include <GLFW/glfw3.h>
@@ -17,8 +22,11 @@
 #include <mg/util/endian.hpp>
 #include <mg/util/fs.hpp>
 #include <mg/util/string.hpp>
+#include <mg/util/encoding.hpp>
 // per imgui docs, unifont converted to cpp + included here for embedding
 #include <unifont.h>
+
+using mg::fs::path_from_u8;
 
 enum DataType {
   UNDEFINED,
@@ -578,8 +586,12 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
   SetConsoleOutputCP(CP_UTF8);
 #endif
-  if (argc != 2) {
-    fprintf(stderr, "%s data_file\n", argv[0]);
+
+  const auto args = mg::get_utf8_args(argc, argv);
+  const char *prog = args.empty() ? "data_explorer" : args[0].c_str();
+
+  if (args.size() != 2) {
+    fprintf(stderr, "%s data_file\n", prog);
     return -1;
   }
 
@@ -625,9 +637,9 @@ int main(int argc, char **argv) {
 
   // Emplace the root data file
   auto root_file = std::make_unique<DataFile>();
-  root_file->file_name = argv[1];
+  root_file->file_name = args[1];
   root_file->is_root = true;
-  if (!mg::fs::read_file(argv[1], root_file->raw_data)) {
+  if (!mg::fs::read_file(path_from_u8(args[1]), root_file->raw_data)) {
     fprintf(stderr, "Failed to load root file\n");
     ImGui_ImplOpenGL2_Shutdown();
     ImGui_ImplGlfw_Shutdown();

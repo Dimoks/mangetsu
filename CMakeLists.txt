@@ -113,6 +113,7 @@ endif()
 
 add_library(mg_util
   src/util/fs.cpp
+  src/util/encoding.cpp
 )
 set_target_properties(mg_util
     PROPERTIES POSITION_INDEPENDENT_CODE ON
@@ -220,6 +221,7 @@ if(BUILD_GUI)
   target_link_libraries(data_explorer PRIVATE
       mg_data
       imgui
+      mg_filesystem
   )
 endif(BUILD_GUI)
 #
@@ -270,6 +272,7 @@ add_executable(mzp_info
 )
 target_link_libraries(mzp_info PRIVATE
     mg_data
+    mg_filesystem
 )
 
 add_executable(mzp_extract
@@ -327,6 +330,7 @@ add_executable(nam_read
 )
 target_link_libraries(nam_read PRIVATE
     mg_data
+    mg_filesystem
 )
 
 add_executable(script_text_to_content_json
