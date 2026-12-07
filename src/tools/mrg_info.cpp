@@ -37,6 +37,12 @@ int main(int argc, char **argv) {
   const std::string hed_filename = mg::string::format("%s.hed", input_basename);
   const std::string mrg_filename = mg::string::format("%s.mrg", input_basename);
 
+  if (!std::filesystem::is_regular_file(hed_filename) ||
+      !std::filesystem::is_regular_file(mrg_filename)) {
+    fprintf(stderr, "Archive %s does not exist.\n", input_basename);
+    return -1;
+  }
+
   // Read raw data for hed files
   std::string hed_raw;
   if (!mg::fs::read_file(hed_filename.c_str(), hed_raw)) {
@@ -44,11 +50,8 @@ int main(int argc, char **argv) {
   }
 
   // Try and map the mrg data
-  std::shared_ptr<mg::fs::MappedFile> mrg_data =
-      mg::fs::MappedFile::open(mrg_filename.c_str());
-  if (mrg_data == nullptr) {
-    return -1;
-  }
+  std::vector<mg::data::Mrg::PackedEntryHeader> entries;
+  if (!mg::data::mrg_read_headers(hed_raw, entries)) return -1;
 
   // Try and read the NAM table as well. If we can't that's OK
   const std::string nam_filename = mg::string::format("%s.nam", input_basename);
@@ -57,41 +60,35 @@ int main(int argc, char **argv) {
   const bool has_nam = mg::fs::read_file(nam_filename.c_str(), nam_raw) &&
                        nam_read(nam_raw, nam);
 
-  // Parse the MRG data
-  auto mrg = mg::data::MappedMrg::parse(hed_raw, mrg_data);
-  if (mrg == nullptr) {
-    return -1;
-  }
-
   // If we have a NAM and MRG, assert that the filename count matches the entry
   // count
-  if (has_nam && mrg->entries().size() != nam.names.size()) {
+  if (has_nam && entries.size() != nam.names.size()) {
     fprintf(stderr,
             "MRG entry count (%zu) does not match NAM entry count (%zu)\n",
-            mrg->entries().size(), nam.names.size());
+            entries.size(), nam.names.size());
     return -1;
   }
 
   // Print some info
-  for (unsigned i = 0; i < mrg->entries().size(); i++) {
+  for (unsigned i = 0; i < entries.size(); i++) {
     const std::string name_info =
         !has_nam ? ""
                  : mg::string::format(", Name: '%s'", nam.names[i].c_str());
-    const bool is_compressed = mrg->entries()[i].size_sectors !=
-                               mrg->entries()[i].size_uncompressed_sectors;
+    const bool is_compressed = entries[i].size_sectors !=
+                               entries[i].size_uncompressed_sectors;
     const std::string compress_info =
         !is_compressed
             ? ""
             : mg::string::format(", Uncompressed size 0x%08x sectors",
-                                 mrg->entries()[i].size_uncompressed_sectors);
+                                 entries[i].size_uncompressed_sectors);
     if (csv) {
-      printf("%u,0x%08x,0x%08x,0x%08x,%s\n", i, mrg->entries()[i].offset,
-             mrg->entries()[i].size_sectors,
-             mrg->entries()[i].size_uncompressed_sectors,
+      printf("%u,0x%08x,0x%08x,0x%08x,%s\n", i, entries[i].offset,
+             entries[i].size_sectors,
+             entries[i].size_uncompressed_sectors,
              has_nam ? nam.names[i].c_str() : "");
     } else {
       printf("Entry %8u: Offset 0x%08x, Size 0x%08x sectors%s%s\n", i,
-             mrg->entries()[i].offset, mrg->entries()[i].size_sectors,
+             entries[i].offset, entries[i].size_sectors,
              compress_info.c_str(), name_info.c_str());
     }
   }

@@ -53,6 +53,32 @@ bool mrg_read(const std::string &hed, const std::string &mrg, Mrg &out) {
   return true;
 }
 
+bool mrg_read_headers(const std::string &hed,
+                      std::vector<Mrg::PackedEntryHeader> &out) {
+  out.clear();
+
+  if (hed.size() % sizeof(Mrg::PackedEntryHeader) != 0) {
+    fprintf(stderr, "Wrong size for HED, must be multiple of %zu\n",
+            sizeof(Mrg::PackedEntryHeader));
+    return false;
+  }
+
+  const ssize_t entry_count = hed.size() / sizeof(Mrg::PackedEntryHeader);
+  const Mrg::PackedEntryHeader *raw_entries =
+        reinterpret_cast<const Mrg::PackedEntryHeader *>(hed.data());
+
+  out.reserve(static_cast<size_t>(entry_count));
+  for (ssize_t i = 0; i < entry_count; i++) {
+    Mrg::PackedEntryHeader header = raw_entries[i];   // copy (byte-wise)
+    header.to_host_order();                           // endian swap
+
+    if (header.offset == 0xFFFF'FFFF) break;          // EOF marker
+
+    out.push_back(header);
+  }
+  return true;
+}
+
 bool mrg_write(const Mrg &in, std::string &hed, std::string &mrg) {
   // Work out the total header size
   // Note that there are 2 extra header entries of 0xFF for EOF

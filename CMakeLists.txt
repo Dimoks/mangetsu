@@ -421,4 +421,17 @@ target_link_libraries(ccit_convert PRIVATE
     mg_filesystem
 )
 
+add_executable(mangetsu_tools
+    src/tools/mangetsu_tools.cpp
+)
+target_include_directories(mangetsu_tools PRIVATE
+    ${PNG_INCLUDE_DIRS}
+)
+target_link_libraries(mangetsu_tools PRIVATE
+    mg_data
+    mg_filesystem
+    ${PNG_LIBRARIES}
+    quant
+)
+
 include(cmake/Install.cmake) # installation configuration
