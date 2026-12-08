@@ -137,6 +137,7 @@ add_library(mg_data
   src/data/cbg.cpp
   src/data/lenzu.cpp
   src/data/ccit.cpp
+  src/data/bntx.cpp
 )
 target_include_directories(mg_data PUBLIC
     ${CMAKE_SOURCE_DIR}/include
@@ -421,6 +422,22 @@ add_executable(ccit_convert
     src/tools/ccit_convert.cpp
 )
 target_link_libraries(ccit_convert PRIVATE
+    mg_data
+    mg_filesystem
+)
+
+add_executable(bntx_extract
+    src/tools/bntx_extract.cpp
+)
+target_link_libraries(bntx_extract
+    mg_data
+    mg_filesystem
+)
+
+add_executable(bntx_replace
+    src/tools/bntx_replace.cpp
+)
+target_link_libraries(bntx_replace
     mg_data
     mg_filesystem
 )

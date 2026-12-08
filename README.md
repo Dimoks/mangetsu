@@ -186,6 +186,21 @@ Files .ccit — a binary file that stores a glyph table with coordinates in rast
 
 - `ccit_convert`: Converts ccit files to a text file with double tab delimiters and back. Before converting to text, decompress the file using the Lenzu decompressor.
 
+### BNTX
+
+Binary Resources Texture (BNTX) files are self-describing texture containers used by Nintendo NX/Switch and Gen targets.
+
+Headers, string table, texture descriptors, pixel data and relocation table all live in a single file.
+
+Textures may be uncompressed (RGBA/L/A), BC1–BC7 or ASTC.
+
+Python original by AboodXD (https://github.com/aboood40091/BNTX-Editor);
+string-encoding (UTF-8 / Shift-JIS) and texture-flag fixes by rschlaikjer
+(https://github.com/rschlaikjer).
+
+- `bntx_extract`: Extract textures from a BNTX container.
+- `bntx_replace`: Replace textures in a BNTX container.
+
 ### Mangetsu tools
 
 - `mangetsu_tools`: A tool that combines functionality for all the aforementioned formats, with added support for HFA archives.

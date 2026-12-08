@@ -27,6 +27,7 @@
 #include <mg/data/mrg.hpp>
 #include <mg/data/nam.hpp>
 #include <mg/data/nxx.hpp>
+#include <mg/data/bntx.hpp>
 #include <mg/util/fs.hpp>
 #include <mg/util/string.hpp>
 #include <mg/util/encoding.hpp>
@@ -43,6 +44,10 @@ static bool as_is = false;
 static bool mzx_invert = false;
 static bool mrg_csv = false;
 static std::set<long> indexes;
+
+// srgb=true  — force sRGB type when replacing textures in BNTX (default).
+// srgb=false — keep format as-is (--keep-format).
+static bool srgb = true;
 
 // Check if string ends with suffix
 static bool ends_with(const std::string &str, const std::string &suffix) {
@@ -3450,6 +3455,242 @@ static int nxcx_compress(std::vector<std::string> &paths,
   return 0;
 }
 
+static int bntx_extract(std::vector<std::string> &archives,
+                        std::vector<std::string> &paths,
+                        std::vector<std::string> &names) {
+  // Handle extracting files from BNTX container.
+  if (archives.empty()) {
+    fprintf(stderr, "BNTX archives not specified for extracting textures.\n");
+    return -1;
+  }
+
+  if (!paths.empty() && !isPotentialDirectory(paths[0])) {
+    fprintf(stderr, "Specify in --paths directory for extract BNTX.\n");
+    return -1;
+  }
+
+  // Expand archive if it's a glob pattern or directory.
+  std::vector<std::string> arc_candidates;
+  if (archives.size() == 1 && is_glob_pattern(archives[0])) {
+    arc_candidates = expand_glob_pattern(archives[0]);
+  } else if (archives.size() == 1 &&
+             fs::is_directory(path_from_u8(archives[0]))) {
+    // Apply *.mzp pattern for directory.
+    arc_candidates = expand_glob_pattern(archives[0] + "/*.bntx");
+  } else {
+    arc_candidates = archives;
+  }
+
+  if (arc_candidates.empty()) {
+    fprintf(stderr, "No BNTX containers found to extract textures.\n");
+    return -1;
+  }
+
+  if (!names.empty() && arc_candidates.size() > 1) {
+    fprintf(stderr, "Specify only one BNTX container when "
+                    "specifying names of textures to extract.\n");
+    return -1;
+  }
+
+  std::vector<fs::path> archive_files;
+  archive_files.reserve(arc_candidates.size());
+  for (const auto &s : arc_candidates) archive_files.push_back(path_from_u8(s));
+
+  fs::path output_dir, output_path;
+
+  for (const auto &archive : archive_files) {
+
+    if (!fs::is_regular_file(archive)) {
+      fprintf(stderr, "%s does not exist.\n", path_to_u8(archive).c_str());
+      continue;
+    }
+
+    std::string bntx_data;
+    if (!mg::fs::read_file(archive, bntx_data)) return -1;
+    mg::data::Bntx bntx;
+
+    if(bntx.load(bntx_data)) {
+      fprintf(stderr, "Error while opening the %s",
+                      path_to_u8(archive).c_str());
+      continue;
+    }
+
+    const size_t count = bntx.texture_count();
+
+    for (size_t i = 0; i < count; i++) {
+      const std::string name = bntx.texture_name(i);
+      const std::string san_name = bntx.sanitized_texture_filename(i);
+
+      if (!names.empty() &&
+          (std::find(names.begin(), names.end(), name) == names.end() &&
+           std::find(names.begin(), names.end(), san_name) == names.end())) {
+        continue;
+      }
+
+      const bool is_astc = bntx.texture_is_astc(i);
+      const fs::path base_dir = paths.empty() ? archive.parent_path() :
+                                path_from_u8(paths[0]);
+      output_dir = base_dir / (is_astc ? "astc" : "dds");
+      if (count > 1) output_dir /= bntx.name();
+      output_path = output_dir /
+                    path_from_u8(san_name + (is_astc ? ".astc" : ".dds"));
+
+      if (fs::is_regular_file(output_path)) {
+        // A file with this name is already there. BNTX archives often list the
+        // full-size image first and a reduced copy under the same name after it,
+        // so we keep the second one aside under thumbs/ instead of overwriting.
+        output_dir = base_dir / (is_astc ? "astc" : "dds") / "thumbs";
+        if (count > 1) output_dir /= bntx.name();
+        output_path = output_dir /
+                      path_from_u8(san_name + (is_astc ? ".astc" : ".dds"));
+
+
+        fprintf(stderr, "Extracting thumb: '%s' from '%s'\n",
+                        path_to_u8(output_path).c_str(),
+                        path_to_u8(archive).c_str());
+      } else {
+        fprintf(stderr, "Extracting '%s' from '%s'\n",
+                        path_to_u8(output_path).c_str(),
+                        path_to_u8(archive).c_str());
+      }
+
+      if (!output_dir.empty()) {
+        std::error_code ec;
+        fs::create_directories(output_dir, ec);
+        if (ec) {
+          fprintf(stderr, "Failed to create output directory %s: %s\n",
+                          path_to_u8(output_dir).c_str(), ec.message().c_str());
+          continue;
+        }
+      }
+
+      std::string texture;
+
+      if (bntx.extract(i, texture)) {
+        if (!mg::fs::write_file(output_path, texture)) continue;
+        printf("Wrote %zu bytes to %s\n", texture.size(),
+                path_to_u8(output_path).c_str());
+      }
+    }
+  }
+
+  return 0;
+}
+
+static int bntx_replace(std::vector<std::string> &archives,
+                        std::vector<std::string> &paths,
+                        std::vector<std::string> &names,
+                        std::string &template_arc) {
+  // Handle replacing textures in BNTX container.
+
+  if (archives.size() != 1) {
+    fprintf(stderr, "Specify only one output BNTX container or "
+                    "directory for it when replacing textures..\n");
+    return -1;
+  }
+
+  if (template_arc.empty()) template_arc = archives[0];
+
+  if (!fs::is_regular_file(path_from_u8(template_arc))) {
+    fprintf(stderr, "Specify in --template a BNTX container"
+                    "for replacing textures.\n");
+    return -1;
+  }
+
+  if (paths.size() != 1) {
+    fprintf(stderr, "Specify only one texture file or directory"
+                    "with them for replacing into BNTX container.\n");
+    return -1;
+  }
+
+  if (fs::is_directory(path_from_u8(paths[0])) && !names.empty()) {
+    fprintf(stderr, "Texture name is valid only for file in '--paths', "
+                    "not for folder.\n");
+    return -1;
+  }
+
+  if (names.size() > 1) {
+    fprintf(stderr, "Specify only one texture name for replacing "
+                    "one file in the BNTX container.\n");
+    return -1;
+  }
+
+  std::vector<std::string> input_candidates;
+  if (fs::is_directory(path_from_u8(paths[0]))) {
+    input_candidates = walk_directory(path_from_u8(paths[0]));
+  } else {
+    input_candidates = paths;
+  }
+
+  if (input_candidates.empty()) {
+    fprintf(stderr, "No files found for replacing in BNTX container.\n");
+    return -1;
+  }
+
+  if (!names.empty() && input_candidates.size() > 1) {
+    fprintf(stderr, "Specify only one texture file to replace the texture "
+                    "identified by name within the BNTX container.\n");
+    return -1;
+  }
+
+  std::vector<fs::path> input_paths;
+  input_paths.reserve(input_candidates.size());
+  for (const auto &s : input_candidates) input_paths.push_back(path_from_u8(s));
+
+  const fs::path input_bntx = path_from_u8(template_arc);
+
+  std::string bntx_data;
+  if (!mg::fs::read_file(input_bntx, bntx_data)) return -1;
+
+  mg::data::Bntx bntx;
+  if (bntx.load(bntx_data)) {
+    fprintf(stderr, "Error while opening the BNTX file.");
+    return -1;
+  }
+
+  for (const auto &input_file : input_paths) {
+    std::string file_data;
+    if (!mg::fs::read_file(input_file, file_data)) return false;
+    const std::string texture_name = !names.empty() ? names[0] :
+                                     path_to_u8(input_file.stem());
+    printf("Replacing %s\n", texture_name.c_str());
+    if (!bntx.replace_named(texture_name, file_data, srgb)) return -1;
+  }
+
+  std::string out_data;
+  if (!bntx.save(out_data)) {
+    fprintf(stderr, "Failed to save bntx!\n");
+    return -1;
+  }
+
+  fs::path output_path, output_dir;
+
+  if (isPotentialDirectory(archives[0])) {
+    output_path = path_from_u8(archives[0]) / input_bntx.filename();
+  } else {
+    output_path = path_from_u8(archives[0]);
+  }
+
+  output_dir = output_path.parent_path();
+
+  if (!output_dir.empty()) {
+    std::error_code ec;
+    fs::create_directories(output_dir, ec);
+    if (ec) {
+      fprintf(stderr, "Failed to create output directory: %s: %s\n",
+                      path_to_u8(output_dir).c_str(), ec.message().c_str());
+      return -1;
+    }
+  }
+
+  if (!mg::fs::write_file(output_path, out_data)) return -1;
+
+  printf("Wrote %zu bytes to %s\n", out_data.size(),
+          path_to_u8(output_path).c_str());
+
+  return 0;
+}
+
 static void usage(const char *program_name) {
   printf("Usage: %s [options]\n\n", program_name);
   printf("Options:\n\n");
@@ -3581,6 +3822,34 @@ static void usage(const char *program_name) {
           "Compress files to NXGX (NXGZ).\n");
   printf("  -nxcx, --nxcx-compress        "
           "Compress files to NXCX (NXZ).\n");
+  printf("  -be, --bntx-extract           "
+          "Extract textures from BNTX\n"
+          "                                  "
+          "containers to a folder.\n");
+  printf("  -br, --bntx-replace           "
+          "Replace textures in a BNTX container.\n"
+          "                                  "
+          "Specify the replacement texture\n"
+          "                                  "
+          "file or the folder containing\n"
+          "                                  "
+          "replacement textures with --paths.\n"
+          "                                  "
+          "When replacing a single texture,\n"
+          "                                  "
+          "you can specify its name within\n"
+          "                                  "
+          "the container using --names if it\n"
+          "                                  "
+          "differs from the texture file’s name.\n");
+  printf("  -kf, --keep-format            "
+          "Preserve the original texture formats\n"
+          "                                  "
+          "during --bntx-replace. By default,\n"
+          "                                  "
+          "each texture’s format identifier is\n"
+          "                                  "
+          "changed to its sRGB variant.\n");
   printf("\n"
           "  General rules for --archives and --paths:\n"
           "  * A single path is a folder if its final component has no dot;\n"
@@ -3604,9 +3873,9 @@ static void usage(const char *program_name) {
           "                                  "
           "NXX (NXGZ and NXZ), Lenzu,\n"
           "                                  "
-          "or CCIT files, or the folder\n"
+          "CCIT or BNTX files, or the\n"
           "                                  "
-          "containing them.\n");
+          "folder containing them.\n");
   printf("  -p, --paths <paths> ...       "
           "Paths to a folder or files for\n"
           "                                  "
@@ -3626,7 +3895,21 @@ static void usage(const char *program_name) {
           "                                  "
           "For --mrg-pack, names populate the\n"
           "                                  "
-          "NAM table of the new archive.\n");
+          "NAM table of the new archive.\n"
+          "                                  "
+          "For --bntx-extract, specify names\n"
+          "                                  "
+          "of textures (not using glob) for\n"
+          "                                  "
+          "extraction from ONE BNTX container.\n"
+          "                                  "
+          "For --bntx-replace, specify the name\n"
+          "                                  "
+          "of a single texture in the BNTX\n"
+          "                                  "
+          "container if it differs from the\n"
+          "                                  "
+          "replacement file’s name.\n");
   printf("  -i, --indexes <indexes> ...   "
           "Indexes of entries for extraction\n"
           "                                  "
@@ -3640,15 +3923,19 @@ static void usage(const char *program_name) {
           "                                  "
           "containing template archives for\n"
           "                                  "
-          "--hfa-inject, --png-cbg, --png-mzp\n"
+          "--hfa-inject, --png-cbg and\n"
           "                                  "
-          "and --mrg-replace. If a template is\n"
+          "--png-mzp, and a source archive for\n"
           "                                  "
-          "specified, you can provide a path to\n"
+          "--mrg-replace and --bntx-replace.\n"
           "                                  "
-          "a new archive or folder for new\n"
+          "If a template is specified, you\n"
           "                                  "
-          "archives in --archives.\n");
+          "can provide a path to a new archive\n"
+          "                                  "
+          "or folder for new archives\n"
+          "                                  "
+          "in --archives.\n");
 }
 
 static void short_usage(const char *program_name) {
@@ -3664,9 +3951,10 @@ static void short_usage(const char *program_name) {
                   "-mri, --mrg-info; --csv; -mre, --mrg-extract;\n         "
                   "-mrp, --mrg-pack; -mrgr, --mrg-replace; -nxd, "
                   "--nxx-decompress;\n         -nxgx, --nxgx-compress; -nxcx, "
-                  "--nxcx-compress;\n         -a, --archives <paths>; -p, "
-                  "--paths <paths>; -n, --names <names>;\n         -i, "
-                  "--indexes <indexes>; -t, --template <path>\n");
+                  "--nxcx-compress;\n         -be, --bntx-extract; -br, "
+                  "--bntx-replace; -kf, --keep-format;\n         -a, --archives"
+                  " <paths>; -p, --paths <paths>; -n, --names <names>;\n"
+                  "         -i, --indexes <indexes>; -t, --template <path>\n");
 }
 
 int main(int argc, char **argv) {
@@ -3690,6 +3978,7 @@ int main(int argc, char **argv) {
   bool mrg_inf = false, mrg_ext = false;
   bool mrg_pac = false, mrg_rep = false;
   bool nxx_dec = false, nxgx_comp = false, nxcx_comp = false;
+  bool bntx_ext = false, bntx_rep = false;
   std::vector<std::string> archives, paths, names;
   std::string template_arc;
 
@@ -3758,6 +4047,12 @@ int main(int argc, char **argv) {
       nxgx_comp = true;
     } else if (arg == "-nxcx" || arg == "--nxcx-compress") {
       nxcx_comp = true;
+    } else if (arg == "-be" || arg == "--bntx-extract") {
+      bntx_ext = true;
+    } else if (arg == "-br" || arg == "--bntx-replace") {
+      bntx_rep = true;
+    } else if (args[i] == "-kf" || args[i] == "--keep-format") {
+      srgb = false;
     } else if (arg == "-a" || arg == "--archives") {
       const size_t start = i;
       while (i + 1 < args.size() && !args[i + 1].empty() &&
@@ -3884,6 +4179,10 @@ int main(int argc, char **argv) {
   if (nxgx_comp) return nxgx_compress(paths, archives);
 
   if (nxcx_comp) return nxcx_compress(paths, archives);
+
+  if (bntx_ext) return bntx_extract(archives, paths, names);
+
+  if (bntx_rep) return bntx_replace(archives, paths, names, template_arc);
 
   return 0;
 }
