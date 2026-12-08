@@ -88,6 +88,21 @@ else()
   add_link_options(-pie)
 endif()
 #
+# External dependencies
+#
+find_path(IMAGEQUANT_INCLUDE_DIRS libimagequant.h)
+find_library(IMAGEQUANT_LIBRARIES NAMES imagequant)
+if(IMAGEQUANT_INCLUDE_DIRS AND IMAGEQUANT_LIBRARIES)
+  add_library(quant INTERFACE)
+  target_include_directories(quant INTERFACE ${IMAGEQUANT_INCLUDE_DIRS})
+  target_link_libraries(quant INTERFACE ${IMAGEQUANT_LIBRARIES})
+else()
+  message(FATAL_ERROR "libimagequant not found.")
+endif()
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(PNG REQUIRED libpng)
+#
 # Add libraries
 #
 find_library(STDCXXFS_LIB NAMES stdc++fs)
@@ -114,6 +129,9 @@ add_library(mg_data
   src/data/nxx.cpp
   src/data/hfa.cpp
   src/data/offsets_table.cpp
+  src/data/hep.cpp
+  src/data/quantize.cpp
+  src/data/mzpimage.cpp
 )
 target_include_directories(mg_data PUBLIC
     ${CMAKE_SOURCE_DIR}/include
@@ -272,6 +290,32 @@ add_executable(mzp_localize
 target_link_libraries(mzp_localize PRIVATE
     mg_data
     mg_filesystem
+)
+
+add_executable(mzpimg_extract
+    src/tools/mzpimg_extract.cpp
+)
+target_include_directories(mzpimg_extract PRIVATE
+    ${PNG_INCLUDE_DIRS}
+)
+target_link_libraries(mzpimg_extract PRIVATE
+    mg_data
+    mg_filesystem
+    ${PNG_LIBRARIES}
+    quant
+)
+
+add_executable(mzpimg_compress
+    src/tools/mzpimg_compress.cpp
+)
+target_include_directories(mzpimg_compress PRIVATE
+    ${PNG_INCLUDE_DIRS}
+)
+target_link_libraries(mzpimg_compress PRIVATE
+    mg_data
+    mg_filesystem
+    ${PNG_LIBRARIES}
+    quant
 )
 
 add_executable(nam_read
