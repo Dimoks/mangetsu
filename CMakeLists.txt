@@ -218,6 +218,14 @@ target_link_libraries(nxgx_compress PRIVATE
     mg_filesystem
 )
 
+add_executable(nxcx_compress
+    src/tools/nxcx_compress.cpp
+)
+target_link_libraries(nxcx_compress PRIVATE
+    mg_data
+    mg_filesystem
+)
+
 add_executable(mzx_decompress
     src/tools/mzx_decompress.cpp
 )
